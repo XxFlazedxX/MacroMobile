@@ -1,0 +1,255 @@
+--// FLZ MACRO — Pull: 5 / Throw: 50000
+-- Draggable GUI, blue theme, emoji 🪽 glides around the GUI
+-- Click button or press X to toggle
+
+-- ===== Services =====
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+
+local LP = Players.LocalPlayer
+local function Char() return LP.Character or LP.CharacterAdded:Wait() end
+
+-- ===== Config (change these if you want) =====
+local EMOJI       = "🪽"     -- change to "⚔️","🔥","🚀","⚡" etc.
+local PULL_LEN    = 5
+local THROW_LEN   = 50000
+local THEME = {
+    frame   = Color3.fromRGB(10, 14, 22),
+    bar     = Color3.fromRGB(18, 24, 38),
+    button  = Color3.fromRGB(22, 30, 50),
+    text    = Color3.fromRGB(220, 230, 255),
+    accent  = Color3.fromRGB(120, 170, 255),
+    stroke  = Color3.fromRGB(70, 110, 200),
+}
+
+-- ===== State =====
+local currentLen = PULL_LEN
+local myRopes = {}
+
+-- ===== GUI =====
+local gui = Instance.new("ScreenGui")
+gui.Name = "FLZ_NumberMacro_V3"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = LP:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 200, 0, 120)
+frame.Position = UDim2.new(0.55, -100, 0.6, -60)
+frame.BackgroundColor3 = THEME.frame
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 16)
+
+local stroke = Instance.new("UIStroke")
+stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+stroke.Thickness = 1.8
+stroke.Color = THEME.stroke
+stroke.Transparency = 0.25
+stroke.Parent = frame
+
+-- drag bar
+local drag = Instance.new("Frame")
+drag.Size = UDim2.new(1, 0, 0, 20)
+drag.BackgroundColor3 = THEME.bar
+drag.BorderSizePixel = 0
+drag.Parent = frame
+Instance.new("UICorner", drag).CornerRadius = UDim.new(0, 16)
+
+-- title
+local title = Instance.new("TextLabel")
+title.BackgroundTransparency = 1
+title.Size = UDim2.new(1, -40, 0, 20)
+title.Position = UDim2.new(0, 10, 0, 0)
+title.Font = Enum.Font.GothamMedium
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.TextColor3 = THEME.text
+title.TextSize = 13
+title.Text = "Macro"
+title.Parent = frame
+
+-- roaming emoji (moves through the GUI)
+local flyer = Instance.new("TextLabel")
+flyer.BackgroundTransparency = 1
+flyer.Size = UDim2.new(0, 22, 0, 22)
+flyer.Position = UDim2.new(0, 6, 0, 24)
+flyer.Font = Enum.Font.GothamBold
+flyer.Text = EMOJI
+flyer.TextSize = 20
+flyer.TextColor3 = THEME.text
+flyer.Parent = frame
+
+-- big button
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.new(1, -20, 0, 70)
+btn.Position = UDim2.new(0, 10, 0, 32)
+btn.BackgroundColor3 = THEME.button
+btn.BorderSizePixel = 0
+btn.TextColor3 = THEME.text
+btn.TextScaled = true
+btn.Font = Enum.Font.GothamSemibold
+btn.Parent = frame
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 12)
+
+-- button text shimmer (accent gradient)
+local grad = Instance.new("UIGradient")
+grad.Rotation = 0
+grad.Color = ColorSequence.new{
+    ColorSequenceKeypoint.new(0.00, Color3.fromRGB(200,220,255)),
+    ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255,255,255)),
+    ColorSequenceKeypoint.new(1.00, Color3.fromRGB(200,220,255))
+}
+grad.Parent = btn
+
+-- footer
+local by = Instance.new("TextLabel")
+by.BackgroundTransparency = 1
+by.Size = UDim2.new(1, -12, 0, 18)
+by.Position = UDim2.new(0, 6, 1, -20)
+by.Font = Enum.Font.GothamSemibold
+by.TextColor3 = THEME.accent
+by.TextSize = 12
+by.Text = "By Flazed"
+by.Parent = frame
+
+-- ===== Helpers =====
+local function labelFor(len)
+    return (len == PULL_LEN) and "Pull: 5" or "Throw: 50000"
+end
+
+local function isMine(rc: RopeConstraint?)
+    if not rc or not rc:IsA("RopeConstraint") then return false end
+    local c = Char()
+    local a0, a1 = rc.Attachment0, rc.Attachment1
+    return (a0 and a0:IsDescendantOf(c)) or (a1 and a1:IsDescendantOf(c))
+end
+
+local function rescanRopes()
+    table.clear(myRopes)
+    for _, d in ipairs(Char():GetDescendants()) do
+        if d:IsA("RopeConstraint") and isMine(d) then
+            table.insert(myRopes, d)
+        end
+    end
+    -- light cap scan in workspace
+    local found = 0
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("RopeConstraint") and isMine(d) then
+            table.insert(myRopes, d)
+            found += 1
+            if found >= 60 then break end
+        end
+    end
+end
+rescanRopes()
+
+local function applyLength(len)
+    currentLen = len
+    btn.Text = labelFor(len)
+    for i = #myRopes, 1, -1 do
+        local rc = myRopes[i]
+        if rc and rc.Parent then
+            pcall(function()
+                rc.Length = math.clamp(len, 0.5, 1e6)
+            end)
+        else
+            table.remove(myRopes, i)
+        end
+    end
+end
+
+local function toggleLen()
+    if currentLen == PULL_LEN then
+        applyLength(THROW_LEN)
+    else
+        applyLength(PULL_LEN)
+    end
+    -- click pulse
+    local s0 = btn.Size
+    local shrink = TweenService:Create(btn, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        {Size = UDim2.new(s0.X.Scale, s0.X.Offset-6, s0.Y.Scale, s0.Y.Offset-6)})
+    local back = TweenService:Create(btn, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        {Size = s0})
+    shrink:Play(); shrink.Completed:Once(function() back:Play() end)
+end
+
+btn.MouseButton1Click:Connect(toggleLen)
+UserInputService.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == Enum.KeyCode.X then toggleLen() end
+end)
+
+-- ===== Animations =====
+-- shimmer loop
+task.spawn(function()
+    while gui.Parent do
+        TweenService:Create(grad, TweenInfo.new(1.2, Enum.EasingStyle.Linear), {Rotation = 180}):Play()
+        task.wait(1.2)
+        TweenService:Create(grad, TweenInfo.new(1.2, Enum.EasingStyle.Linear), {Rotation = 360}):Play()
+        task.wait(1.2)
+    end
+end)
+
+-- roaming emoji path across the GUI (corners -> edges -> random points)
+local path = {
+    UDim2.new(0, 6,     0, 24),   -- near top-left
+    UDim2.new(1, -28,   0, 24),   -- near top-right
+    UDim2.new(1, -28,   1, -30),  -- near bottom-right
+    UDim2.new(0, 6,     1, -30),  -- near bottom-left
+}
+-- add some mid points to make it “through the GUI”
+table.insert(path, 3, UDim2.new(0.5, -11, 0.15, 0))
+table.insert(path, 5, UDim2.new(0.7, -11, 0.55, 0))
+table.insert(path, 7, UDim2.new(0.3, -11, 0.75, 0))
+
+local idx = 1
+task.spawn(function()
+    while gui.Parent do
+        idx += 1
+        if idx > #path then idx = 1 end
+        local t = TweenService:Create(flyer, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+            {Position = path[idx]})
+        t:Play(); t.Completed:Wait()
+    end
+end)
+
+-- subtle breathing on the flyer
+task.spawn(function()
+    while gui.Parent do
+        TweenService:Create(flyer, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+            {TextSize = 22}):Play()
+        task.wait(0.6)
+        TweenService:Create(flyer, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.In),
+            {TextSize = 20}):Play()
+        task.wait(0.6)
+    end
+end)
+
+-- ===== Maintenance =====
+local scanCooldown = 0
+RunService.Heartbeat:Connect(function(dt)
+    scanCooldown -= dt
+    if scanCooldown <= 0 then
+        scanCooldown = 0.5
+        rescanRopes()
+    end
+    for i = #myRopes, 1, -1 do
+        local rc = myRopes[i]
+        if rc and rc.Parent then
+            pcall(function()
+                if math.abs(rc.Length - currentLen) > 0.5 then
+                    rc.Length = currentLen
+                end
+            end)
+        else
+            table.remove(myRopes, i)
+        end
+    end
+end)
+
+-- start
+applyLength(PULL_LEN)
